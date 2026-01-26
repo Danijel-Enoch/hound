@@ -64,4 +64,5 @@ class BaseLLMProvider(ABC):
         Returns:
             Dict with 'input_tokens', 'output_tokens', 'total_tokens' or None
         """
-        return None
+        # Providers should store last usage in self._last_token_usage
+        return getattr(self, '_last_token_usage', None)    

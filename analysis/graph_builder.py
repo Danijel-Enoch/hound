@@ -31,7 +31,32 @@ class DynamicNode:
     # Optional structured fields
     description: str | None = None
     confidence: float = 1.0
-    source_refs: list[str] = field(default_factory=list)  # File paths or card IDs
+    artifacts: list[dict[str, Any]] = field(default_factory=list)  # Structured info about associated code cards
+    created_by: str = "agent"  # Which agent/pass created this
+    iteration: int = 0  # When in the process it was created
+    
+    # Analysis fields - facts about the system (NOT security issues)
+    observations: list[dict[str, Any]] = field(default_factory=list)  # Verified facts, invariants, behaviors
+    assumptions: list[dict[str, Any]] = field(default_factory=list)  # Unverified assumptions, constraints
+
+    @property
+    def source_refs(self) -> list[str]:
+        """Legacy support: return list of artifact IDs"""
+        return [artifact.get('id') for artifact in self.artifacts]
+
+@dataclass
+class DynamicEdge:
+    """Flexible node representation for dynamic graphs."""
+    id: str
+    type: str  # Dynamic type decided by agent
+    label: str
+    properties: dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
+    
+    # Optional structured fields
+    description: str | None = None
+    confidence: float = 1.0
+    artifacts: list[dict[str, Any]] = field(default_factory=list)  # Structured info about associated code cards
     created_by: str = "agent"  # Which agent/pass created this
     iteration: int = 0  # When in the process it was created
     
@@ -910,6 +935,23 @@ Return empty lists only if graph is TRULY complete and comprehensive."""
             # Parse properties if provided as JSON string
             properties = {}
             
+            node_artifacts = []
+            for card_id in node_spec.refs:
+                card_data = self.card_store.get(card_id)
+                if card_data:
+                    artifact = {
+                        "type": "code_card",
+                        "path": card_data.get("relpath", "unknown"),
+                        "lines": card_data.get("lines", 0),
+                        "complexity": card_data.get("complexity", "unknown"),
+                        "id": card_id # Include card_id for easier lookup
+                    }
+                    node_artifacts.append(artifact)
+                else:
+                    # Fallback for cards not found in store (shouldn't happen if card_store is complete)
+                    # Use card_id as path as a last resort
+                    node_artifacts.append({"type": "code_card", "path": card_id, "lines": 0, "complexity": "unknown", "id": card_id})
+
             node = DynamicNode(
                 id=node_spec.id,
                 type=node_spec.type,
@@ -917,7 +959,7 @@ Return empty lists only if graph is TRULY complete and comprehensive."""
                 properties=properties,
                 description=None,  # No description in compact schema
                 confidence=1.0,  # Default confidence
-                source_refs=node_spec.refs,  # Use shortened field name
+                artifacts=node_artifacts, # Changed from source_refs to artifacts
                 created_by=f"iteration_{self.iteration}",
                 iteration=self.iteration,
                 # Empty security fields since we're focusing on structure
@@ -1293,7 +1335,13 @@ Return empty lists only if graph is TRULY complete and comprehensive."""
         all_card_ids = set()
         for graph in self.graphs.values():
             for node in graph.nodes.values():
-                all_card_ids.update(node.source_refs)
+                # Collect referenced card IDs from node artifacts
+                for artifact in getattr(node, 'artifacts', []):
+                    if artifact.get('type') == 'code_card' and 'id' in artifact:
+                        all_card_ids.add(artifact['id'])
+                # Fallback: support legacy source_refs
+                if hasattr(node, 'source_refs'):
+                    all_card_ids.update(node.source_refs)
             for edge in graph.edges.values():
                 if hasattr(edge, 'evidence') and edge.evidence:
                     all_card_ids.update(edge.evidence)

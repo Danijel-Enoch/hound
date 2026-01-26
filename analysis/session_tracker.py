@@ -21,6 +21,10 @@ class SessionCoverage:
     # Known IDs to bound coverage
     known_node_ids: set[str] = field(default_factory=set)
     known_card_ids: set[str] = field(default_factory=set)
+    # New fields for enhanced coverage
+    node_card_mapping: dict[str, list[str]] = field(default_factory=dict)  # node_id -> [card_paths]
+    visited_cards_per_node: dict[str, set[str]] = field(default_factory=dict) # node_id -> {visited_card_paths}
+    
     
     def add_node(self, node_id: str):
         """Mark a node as visited."""
@@ -58,6 +62,146 @@ class SessionCoverage:
             'visited_node_ids': list(self.visited_nodes),
             'visited_card_ids': list(self.visited_cards),
             'node_visit_counts': dict(self.node_visit_counts)
+        }
+    
+    def get_node_coverage(self, node_id: str) -> dict:
+        """
+        Calculates coverage for a specific node based on its associated code cards.
+        """
+        all_cards_for_node = self.node_card_mapping.get(node_id, [])
+        visited_cards_for_node = self.visited_cards_per_node.get(node_id, set())
+
+        total_cards = len(all_cards_for_node)
+        visited_cards = len(visited_cards_for_node)
+        
+        coverage_percent = (visited_cards / total_cards * 100) if total_cards > 0 else 100
+        unvisited_cards_count = total_cards - visited_cards
+        
+        # Get specific unvisited card paths
+        unvisited_card_paths = [
+            card_path for card_path in all_cards_for_node
+            if card_path not in visited_cards_for_node
+        ]
+
+        return {
+            'total_cards': total_cards,
+            'visited_cards': visited_cards,
+            'coverage_percent': round(coverage_percent, 1),
+            'unvisited_cards_count': unvisited_cards_count,
+            'unvisited_card_paths': unvisited_card_paths,
+            'is_fully_analyzed': (total_cards > 0 and unvisited_cards_count == 0)
+        }
+
+    def get_stats(self) -> dict[str, Any]:
+        """Get coverage statistics bounded to known IDs and enhanced with card-based node insights."""
+        # --- Existing overall stats calculation ---
+        nodes_total = len(self.known_node_ids) if self.known_node_ids else self.total_nodes
+        cards_total = len(self.known_card_ids) if self.known_card_ids else self.total_cards 
+        
+        nodes_visited = len(self.visited_nodes & self.known_node_ids) if self.known_node_ids else len(self.visited_nodes)
+        cards_visited = len(self.visited_cards & self.known_card_ids) if self.known_card_ids else len(self.visited_cards)
+        
+        def pct(a: int, b: int) -> float:
+            return round((a / b * 100.0) if b else 0.0, 1)
+        
+        overall_stats = {
+            'nodes': {
+                'visited': nodes_visited,
+                'total': nodes_total,
+                'percent': pct(nodes_visited, nodes_total)
+            },
+            'cards': {
+                'visited': cards_visited,
+                'total': cards_total,
+                'percent': pct(cards_visited, cards_total)
+            },
+            'visited_node_ids': list(self.visited_nodes),
+            'visited_card_ids': list(self.visited_cards),
+            'node_visit_counts': dict(self.node_visit_counts)
+        }
+        # --- End existing overall stats calculation ---
+
+        # --- New enhanced card-based node insights ---
+        high_value_unvisited_targets = []
+        fully_analyzed_components = []
+
+        # Aggregate all node coverage data
+        all_node_coverage_data = []
+        for node_id in self.node_card_mapping.keys(): # Iterate over nodes that have associated cards
+            node_cov_data = self.get_node_coverage(node_id) # This method is from Phase 2
+            
+            # Only include nodes that actually have cards associated
+            if node_cov_data['total_cards'] > 0:
+                all_node_coverage_data.append({
+                    'node_id': node_id,
+                    'total_cards': node_cov_data['total_cards'],
+                    'visited_cards': node_cov_data['visited_cards'],
+                    'coverage_percent': node_cov_data['coverage_percent'],
+                    'unvisited_cards_count': node_cov_data['unvisited_cards_count'],
+                    'is_fully_analyzed': node_cov_data['is_fully_analyzed']
+                })
+        
+        # Populate high_value_unvisited_targets
+        # Filter for nodes with unvisited cards and sort by unvisited_cards_count descending
+        unvisited_candidates = sorted(
+            [n for n in all_node_coverage_data if n['unvisited_cards_count'] > 0],
+            key=lambda x: x['unvisited_cards_count'],
+            reverse=True
+        )
+        for target in unvisited_candidates[:5]: # Top 5 high-value targets
+            high_value_unvisited_targets.append({
+                'node_id': target['node_id'],
+                'unvisited_cards': target['unvisited_cards_count'],
+                'total_cards': target['total_cards'],
+                'coverage_percent': target['coverage_percent']
+            })
+        
+        # Populate fully_analyzed_components
+        # Filter for nodes where all cards are visited
+        fully_analyzed_candidates = sorted(
+            [n for n in all_node_coverage_data if n['is_fully_analyzed']],
+            key=lambda x: x['node_id'] # Sort alphabetically or by some other criteria if preferred
+        )
+        for component in fully_analyzed_candidates[:5]: # Top 5 fully analyzed components
+            fully_analyzed_components.append({
+                'node_id': component['node_id'],
+                'visited_cards': component['visited_cards'],
+                'total_cards': component['total_cards']
+            })
+
+        overall_stats['enhanced_coverage'] = {
+            'high_value_unvisited_targets': high_value_unvisited_targets,
+            'fully_analyzed_components': fully_analyzed_components
+        }
+
+        return overall_stats
+    
+    def get_node_coverage(self, node_id: str) -> dict:
+        """
+        Calculates coverage for a specific node based on its associated code cards.
+        """
+        all_cards_for_node = self.node_card_mapping.get(node_id, [])
+        visited_cards_for_node = self.visited_cards_per_node.get(node_id, set())
+
+        total_cards = len(all_cards_for_node)
+        visited_cards = len(visited_cards_for_node)
+        
+        coverage_percent = (visited_cards / total_cards * 100) if total_cards > 0 else 100
+        unvisited_cards_count = total_cards - visited_cards
+        
+        # Get specific unvisited card paths
+        unvisited_card_paths = [
+            card_path for card_path in all_cards_for_node
+            if card_path not in visited_cards_for_node
+        ]
+
+        return {
+            'total_cards': total_cards,
+            'visited_cards': visited_cards,
+            'coverage_percent': round(coverage_percent, 1),
+            'unvisited_cards_count': unvisited_cards_count,
+            'unvisited_card_paths': unvisited_card_paths,
+            'is_fully_analyzed': (total_cards > 0 and unvisited_cards_count == 0)
         }
 
 
@@ -128,6 +272,7 @@ class SessionTracker:
         """
         # Count nodes from graphs and record known IDs
         total_nodes = 0
+        all_card_paths_from_nodes = set() # To populate known_card_ids and node_card_mapping
         if graphs_dir.exists():
             for graph_file in graphs_dir.glob("graph_*.json"):
                 try:
@@ -139,10 +284,25 @@ class SessionTracker:
                             nid = n.get('id')
                             if nid is not None:
                                 self.coverage.known_node_ids.add(str(nid))
+                                
+                                # Populate node_card_mapping and collect card paths
+                                artifacts = n.get('artifacts', [])
+                                node_card_paths = []
+                                for artifact in artifacts:
+                                    if artifact.get('type') == 'code_card' and 'path' in artifact:
+                                        card_path = artifact['path']
+                                        node_card_paths.append(card_path)
+                                        all_card_paths_from_nodes.add(card_path)
+                                if node_card_paths:
+                                    self.coverage.node_card_mapping[str(nid)] = node_card_paths
+
                 except Exception:
                     pass
         
-        # Count cards from manifest
+        # Now populate known_card_ids from collected card paths from artifacts
+        self.coverage.known_card_ids.update(all_card_paths_from_nodes)
+
+        # Count cards from manifest (existing logic, potentially redundant with new artifact-based counting for total_cards)
         total_cards = 0
         manifest_file = manifest_dir / "manifest.json" if manifest_dir.exists() else None
         if manifest_file and manifest_file.exists():
@@ -157,7 +317,7 @@ class SessionTracker:
             except Exception:
                 pass
         
-        # Build known card IDs and file->cards mapping for accurate tracking
+        # Build known card IDs and file->cards mapping for accurate tracking (existing logic)
         try:
             self._file_to_cards: dict[str, list[str]] = {}
             cards_jsonl = manifest_dir / 'cards.jsonl'
@@ -169,7 +329,7 @@ class SessionTracker:
                             cid = card.get('id')
                             rel = card.get('relpath')
                             if cid:
-                                self.coverage.known_card_ids.add(str(cid))
+                                self.coverage.known_card_ids.add(str(cid)) # Add to known_card_ids from manifest as well
                             if rel and cid:
                                 self._file_to_cards.setdefault(rel, []).append(str(cid))
                         except Exception:
@@ -185,10 +345,18 @@ class SessionTracker:
                         if rel and cids:
                             self._file_to_cards[rel] = [str(x) for x in cids]
                             for x in cids:
-                                self.coverage.known_card_ids.add(str(x))
+                                self.coverage.known_card_ids.add(str(x)) # Add to known_card_ids from manifest as well
         except Exception:
             pass
+        
+        # Ensure visited_cards_per_node is initialized for all known nodes
+        for node_id in self.coverage.node_card_mapping.keys():
+            self.coverage.visited_cards_per_node[node_id] = set()
 
+        self.coverage.total_nodes = total_nodes
+        # Update total_cards based on unique card paths collected from nodes (more accurate for per-node tracking)
+        self.coverage.total_cards = len(self.coverage.known_card_ids) # Use the combined known_card_ids
+        self._save()
         self.coverage.total_nodes = total_nodes
         self.coverage.total_cards = total_cards
         self._save()
@@ -202,27 +370,15 @@ class SessionTracker:
     def track_card_visit(self, card_path: str):
         """Track that a code card was analyzed."""
         with self.lock:
-            # Try to map file path to card IDs for accurate card coverage
-            ids: list[str] = []
-            try:
-                # Normalize path to relpath if possible
-                rel = card_path
-                # If the provided path is absolute or has prefixes, try to use as-is in mapping first
-                if hasattr(self, '_file_to_cards'):
-                    if rel in self._file_to_cards:
-                        ids = list(self._file_to_cards.get(rel, []))
-                    else:
-                        # Try stripping leading slashes
-                        rel2 = rel.lstrip('/')
-                        ids = list(self._file_to_cards.get(rel2, []))
-            except Exception:
-                ids = []
-            if ids:
-                for cid in ids:
-                    self.coverage.add_card(cid)
-            else:
-                # Fall back to recording the path (won't count toward known cards)
-                self.coverage.add_card(card_path)
+            # First, add to global visited_cards using the provided card_path directly
+            self.coverage.add_card(card_path) # Assuming card_path is unique identifier for the card
+
+            # Now, update visited_cards_per_node
+            # Iterate through node_card_mapping to find which nodes contain this card_path
+            for node_id, card_paths_in_node in self.coverage.node_card_mapping.items():
+                if card_path in card_paths_in_node:
+                    self.coverage.visited_cards_per_node.setdefault(node_id, set()).add(card_path)
+            
             self._save()
     
     def track_nodes_batch(self, node_ids: list[str]):

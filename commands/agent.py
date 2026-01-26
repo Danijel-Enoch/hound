@@ -512,6 +512,10 @@ def display_agent_summary(summary, time_limit_reached=False):
 [bold]Iterations Completed:[/bold] {summary['iterations']}
 [bold]Tool Calls Executed:[/bold] {summary['tool_calls_completed']}
 
+[bold cyan]Coverage Statistics:[/bold cyan]
+  • Nodes Visited: {summary['coverage']['nodes']['visited']}/{summary['coverage']['nodes']['total']} ({summary['coverage']['nodes']['percent']}%)
+  • Cards Analyzed: {summary['coverage']['cards']['visited']}/{summary['coverage']['cards']['total']} ({summary['coverage']['cards']['percent']}%)
+
 [bold cyan]Graph Statistics:[/bold cyan]
   • Nodes Analyzed: {summary['graph_stats'].get('num_nodes', 0)}
   • Edges Traced: {summary['graph_stats'].get('num_edges', 0)}
@@ -524,6 +528,35 @@ def display_agent_summary(summary, time_limit_reached=False):
 """
     
     console.print(Panel(summary_text, title="[bold]Statistics[/bold]", border_style="cyan"))
+
+    # --- Display new enhanced coverage details ---
+    enhanced_cov = summary.get('coverage', {}).get('enhanced_coverage', {}) # Corrected access path
+    if enhanced_cov:
+        if enhanced_cov['high_value_unvisited_targets']:
+            console.print("\n[bold red]HIGH-VALUE UNVISITED TARGETS (nodes with many unanalyzed cards):[/bold red]")
+            for target in enhanced_cov['high_value_unvisited_targets']:
+                console.print(f"  • {target['node_id']} ({target['unvisited_cards']} unvisited cards out of {target['total_cards']})")
+
+        if enhanced_cov['fully_analyzed_components']:
+            console.print("\n[bold green]FULLY ANALYZED COMPONENTS:[/bold green]")
+            for component in enhanced_cov['fully_analyzed_components']:
+                console.print(f"  • {component['node_id']} ({component['visited_cards']}/{component['total_cards']} cards analyzed)")
+    
+
+    # --- Display new enhanced coverage details ---
+    enhanced_cov = summary.get('enhanced_coverage', {})
+    if enhanced_cov:
+        if enhanced_cov['high_value_unvisited_targets']:
+            console.print("\n[bold red]HIGH-VALUE UNVISITED TARGETS (nodes with many unanalyzed cards):[/bold red]")
+            for target in enhanced_cov['high_value_unvisited_targets']:
+                console.print(f"  • {target['node_id']} ({target['unvisited_cards']} unvisited cards out of {target['total_cards']})")
+
+        if enhanced_cov['fully_analyzed_components']:
+            console.print("\n[bold green]FULLY ANALYZED COMPONENTS:[/bold green]")
+            for component in enhanced_cov['fully_analyzed_components']:
+                console.print(f"  • {component['node_id']} ({component['visited_cards']}/{component['total_cards']} cards analyzed)")
+
+    # ... (rest of the display_agent_summary function) ...
     
     # Detailed hypotheses if any exist
     if summary.get('all_hypotheses'):
@@ -1018,16 +1051,18 @@ class AgentRunner:
         return stats
 
     def _coverage_stats(self) -> dict:
-        """Return coverage stats using CoverageIndex if available."""
-        try:
-            from analysis.coverage_index import CoverageIndex
-            project_dir = self.project_dir
-            graphs_dir = project_dir / 'graphs'
-            manifest_dir = project_dir / 'manifest'
-            cov = CoverageIndex(project_dir / 'coverage_index.json', agent_id='cli')
-            return cov.compute_stats(graphs_dir, manifest_dir)
-        except Exception:
-            return {'nodes': {'total': 0, 'visited': 0, 'percent': 0.0}, 'cards': {'total': 0, 'visited': 0, 'percent': 0.0}}
+        """Return coverage stats from the session tracker."""
+        if self.session_tracker:
+            return self.session_tracker.get_coverage_stats()
+        # Fallback if session_tracker isn't initialized or has an issue
+        return {
+            'nodes': {'total': 0, 'visited': 0, 'percent': 0.0}, 
+            'cards': {'total': 0, 'visited': 0, 'percent': 0.0},
+            'enhanced_coverage': {
+                'high_value_unvisited_targets': [],
+                'fully_analyzed_components': []
+            }
+        }
 
     def _graph_summary(self) -> str:
         """Create a comprehensive summary of ALL graphs loaded by the Scout."""

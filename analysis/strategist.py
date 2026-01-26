@@ -113,7 +113,7 @@ class Strategist:
         except Exception:
             pass
 
-    def plan_next(self, *, graphs_summary: str, completed: list[str], n: int = 5,
+    def plan_next(self, *, graphs_summary: str, completed: list[str], n: int = 5, planning_iteration: int = 0,
                   hypotheses_summary: str | None = None, coverage_summary: str | None = None,
                   ledger_summary: str | None = None, phase_hint: str | None = None) -> list[dict[str, Any]]:
         """Plan the next n investigations from comprehensive audit context.
@@ -128,6 +128,15 @@ class Strategist:
         - Each item must include a clear rationale; we ask the model to fold "why now" and
           "exit criteria" into the single 'reasoning' field, avoiding schema churn.
         """
+        # Prepare context strings
+        hypotheses_str = hypotheses_summary or ""
+        completed_str = "\n".join(completed)
+        coverage_str = coverage_summary or ""
+        try:
+            planning_iteration
+        except NameError:
+            planning_iteration = 0
+
         # Build mode-specific system prompt
         if phase_hint == 'Coverage':
             system = (
@@ -191,14 +200,52 @@ class Strategist:
                 "FOR EACH ITEM include WHY NOW and EXIT CRITERIA in 'reasoning'.\n"
             )
 
-        completed_str = "\n".join(f"- {c}" for c in completed) if completed else "(none)"
-        hypotheses_str = hypotheses_summary or "(no hypotheses formed yet)"
-        coverage_str = coverage_summary or "(no coverage data)"
-
-        # Coverage targets extraction removed - not needed without coverage top-up
+        # The logic below allows for dynamic prompt injection based on effective top-up logic.
+        # This will be injected dynamically after the base_context is defined
+        top_up_injection = ""
         
-        # Calculate planning iteration count (this is passed as part of completed list)
-        planning_iteration = len(completed) // n + 1 if n > 0 else 1
+        # --- Coverage Top-Up Logic for Saliency Mode ---
+        top_up_target_node_id: str | None = None
+        if phase_hint == 'Saliency' and coverage_summary:
+            try:
+                # Assuming coverage_summary is a JSON string of the dict returned by SessionCoverage.get_stats()
+                parsed_coverage = json.loads(coverage_summary)
+                enhanced_coverage_data = parsed_coverage.get('enhanced_coverage', {})
+                overall_node_coverage_percent = parsed_coverage.get('nodes', {}).get('percent', 0.0)
+                overall_card_coverage_percent = parsed_coverage.get('cards', {}).get('percent', 0.0)
+
+                # Only apply top-up if overall coverage is not yet high (e.g., <90%)
+                if overall_node_coverage_percent < 90.0 or overall_card_coverage_percent < 90.0:
+                    candidates = []
+                    for target in enhanced_coverage_data.get('high_value_unvisited_targets', []):
+                        # Ensure node has unvisited cards and calculate priority_score
+                        if target['unvisited_cards'] > 0:
+                            # priority_score: most unvisited cards with lowest coverage
+                            # Problem statement: unvisited_cards * (1 - coverage_percent/100)
+                            # Use 100.0 to ensure float division, even if coverage_percent is int-like
+                            priority_score = target['unvisited_cards'] * (1 - target['coverage_percent']/100.0)
+                            candidates.append({
+                                'node_id': target['node_id'],
+                                'unvisited_cards': target['unvisited_cards'],
+                                'total_cards': target['total_cards'],
+                                'coverage_percent': target['coverage_percent'],
+                                'priority_score': priority_score
+                            })
+                    
+                    if candidates:
+                        # Sort by priority score (descending)
+                        candidates.sort(key=lambda x: x['priority_score'], reverse=True)
+                        top_up_target_node_id = candidates[0]['node_id']
+                        # Add a strong hint to the user prompt if a target is identified
+                        top_up_injection = (
+                            f"CRITICAL TOP-UP HINT: The highest priority unanalyzed component is '{top_up_target_node_id}' "
+                            f"with {candidates[0]['unvisited_cards']}/{candidates[0]['total_cards']} unanalyzed code cards "
+                            f"(coverage: {candidates[0]['coverage_percent']}%). "
+                            "Consider making this the next investigation target to improve coverage efficiency.\n\n"
+                        )
+            except json.JSONDecodeError:
+                pass # Malformed JSON, treat as no enhanced data
+        # --- End Coverage Top-Up Logic ---
         
         # Build mode-specific user prompt
         base_context = (
@@ -209,6 +256,7 @@ class Strategist:
             f"AUDIT PROGRESS:\n"
             f"- Planning iteration: {planning_iteration}\n"
             f"- Investigations completed: {len(completed)}\n\n"
+            + top_up_injection # Inject top-up hint here
         )
         
         if phase_hint == 'Coverage':
@@ -263,6 +311,9 @@ class Strategist:
                 f"Approach: Follow your intuition about what feels most vulnerable\n\n"
                 f"For each investigation, include WHY NOW and EXIT CRITERIA in 'reasoning'."
             )
+            # Add a strong recommendation if a top-up target exists
+            if top_up_target_node_id:
+                user += f"\n\nSTRONG RECOMMENDATION: Your next investigation should prioritize '{top_up_target_node_id}' due to its high number of unanalyzed code cards. Focus on analyzing its code cards.\n"
         else:
             # Auto mode - include both descriptions
             user = (
@@ -286,6 +337,11 @@ class Strategist:
         self._log_usage('plan_next', system, user)
         items = []
         for it in plan.investigations[:n]:
+            # Add check here: if LLM proposes to investigate top_up_target_node_id, give it higher priority
+            if top_up_target_node_id and it.goal and top_up_target_node_id in it.goal:
+                it.priority = min(10, it.priority + 2) # Boost priority
+                it.reasoning = f"Prioritizing based on critical top-up hint: {it.reasoning}"
+
             items.append({
                 "goal": it.goal,
                 "focus_areas": it.focus_areas,

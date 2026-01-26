@@ -18,6 +18,8 @@ class Card:
     peek_tail: str  # Last 100 chars
     shingle_hash: str  # MinHash signature
     top_tokens: list[str]  # Most common tokens
+    lines: int = 0  # Number of lines in the card's content
+    complexity: str = "unknown"  # Placeholder for complexity (e.g., "low", "medium", "high")
     
     def to_dict(self) -> dict:
         """Convert to dictionary."""
@@ -169,6 +171,17 @@ class RepositoryManifest:
             peek_head = chunk[:100] if len(chunk) > 100 else chunk
             peek_tail = chunk[-100:] if len(chunk) > 100 else ""
             
+            
+            # Calculate lines
+            card_lines = chunk.count('\n') + 1 if chunk else 0
+
+            # Calculate complexity (placeholder heuristic)
+            card_complexity = "low"
+            if card_lines > 150:
+                card_complexity = "high"
+            elif card_lines > 50:
+                card_complexity = "medium"
+
             card = Card(
                 id=card_id,
                 relpath=relpath,
@@ -178,7 +191,9 @@ class RepositoryManifest:
                 peek_head=peek_head,
                 peek_tail=peek_tail,
                 shingle_hash=self._compute_shingle_hash(chunk),
-                top_tokens=self._extract_top_tokens(chunk)
+                top_tokens=self._extract_top_tokens(chunk),
+                lines=card_lines,
+                complexity=card_complexity
             )
             
             cards.append(card)
