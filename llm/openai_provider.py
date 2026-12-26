@@ -18,8 +18,8 @@ class OpenAIProvider(BaseLLMProvider):
     """OpenAI API provider implementation."""
     
     def __init__(
-        self, 
-        config: dict[str, Any], 
+        self,
+        config: dict[str, Any],
         model_name: str,
         timeout: int = 120,
         retries: int = 3,
@@ -27,9 +27,22 @@ class OpenAIProvider(BaseLLMProvider):
         backoff_max: float = 8.0,
         reasoning_effort: str | None = None,
         text_verbosity: str | None = None,
+        api_key_env: str | None = None,
+        base_url: str | None = None,
+        base_url_env: str | None = None,
         **kwargs
     ):
-        """Initialize OpenAI provider."""
+        """Initialize OpenAI provider.
+
+        Args:
+            api_key_env: Override the environment variable name for the API key.
+                Defaults to ``config["openai"]["api_key_env"]`` or ``OPENAI_API_KEY``.
+            base_url: Override the API base URL (e.g. for OpenAI-compatible
+                services such as Groq, OpenRouter, XAI). When set, takes
+                precedence over ``OPENAI_BASE_URL`` and config.
+            base_url_env: Environment variable name to read the base URL from
+                when ``base_url`` is not set. Defaults to ``OPENAI_BASE_URL``.
+        """
         self.config = config
         self.model_name = model_name
         self.timeout = timeout
@@ -43,21 +56,26 @@ class OpenAIProvider(BaseLLMProvider):
         env_verbose = os.environ.get("HOUND_LLM_VERBOSE", "").lower() in {"1","true","yes","on"}
         self.verbose = bool(logging_cfg.get("llm_verbose", False) or env_verbose)
         self._last_token_usage = None
-        
-        # Get API key from environment
-        api_key_env = config.get("openai", {}).get("api_key_env", "OPENAI_API_KEY")
+
+        # Get API key from environment. Subclasses may override via api_key_env.
+        if api_key_env is None:
+            api_key_env = config.get("openai", {}).get("api_key_env", "OPENAI_API_KEY")
         api_key = os.environ.get(api_key_env)
         if not api_key:
             raise ValueError(f"API key not found in environment variable: {api_key_env}")
-        
-        # Allow custom base URL via environment variable; default to public OpenAI endpoint
+
+        # Resolve base URL. Explicit argument wins, then the configured env var
+        # (default OPENAI_BASE_URL), then config, then the public OpenAI endpoint.
         # IMPORTANT: OpenAI Python SDK expects base_url to include the "/v1" path.
         # Normalize input so both "https://api.openai.com" and "https://api.openai.com/v1" work.
-        raw_base_url = os.environ.get("OPENAI_BASE_URL") or config.get("openai", {}).get("base_url")
-        base_url = (raw_base_url or "https://api.openai.com/v1").rstrip("/")
+        if base_url is None:
+            base_url_env_name = base_url_env or "OPENAI_BASE_URL"
+            raw_base_url = os.environ.get(base_url_env_name) or config.get("openai", {}).get("base_url")
+            base_url = raw_base_url or "https://api.openai.com/v1"
+        base_url = (base_url or "https://api.openai.com/v1").rstrip("/")
         if not base_url.endswith("/v1"):
             base_url = base_url + "/v1"
-        
+
         self.client = OpenAI(api_key=api_key, base_url=base_url)
         if self.verbose:
             try:

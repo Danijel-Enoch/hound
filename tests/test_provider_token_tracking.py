@@ -8,7 +8,9 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from llm.anthropic_provider import AnthropicProvider
 from llm.gemini_provider import GeminiProvider
+from llm.groq_provider import GroqProvider
 from llm.openai_provider import OpenAIProvider
+from llm.openrouter_provider import OpenRouterProvider
 from llm.xai_provider import XAIProvider
 
 
@@ -226,6 +228,102 @@ class TestXAIProviderTokenTracking(unittest.TestCase):
         self.assertEqual(usage['input_tokens'], 90)
         self.assertEqual(usage['output_tokens'], 45)
         self.assertEqual(usage['total_tokens'], 135)
+
+
+class TestGroqProviderTokenTracking(unittest.TestCase):
+    """Test Groq provider token tracking (OpenAI-compatible subclass)."""
+
+    @patch.dict('os.environ', {'GROQ_API_KEY': 'test_key'})
+    @patch('llm.openai_provider.OpenAI')
+    def setUp(self, mock_openai):
+        """Set up test fixtures."""
+        self.mock_client = Mock()
+        mock_openai.return_value = self.mock_client
+
+        self.provider = GroqProvider(
+            config={'groq': {'api_key_env': 'GROQ_API_KEY'}},
+            model_name='llama-3.3-70b-versatile'
+        )
+
+    def test_provider_name(self):
+        """Test that provider name is 'Groq'."""
+        self.assertEqual(self.provider.provider_name, 'Groq')
+
+    def test_supports_thinking_false(self):
+        """Test that Groq does not support explicit thinking mode."""
+        self.assertFalse(self.provider.supports_thinking)
+
+    def test_initial_token_usage_is_none(self):
+        """Test that initial token usage is None."""
+        self.assertIsNone(self.provider.get_last_token_usage())
+
+    def test_raw_call_tracks_tokens(self):
+        """Test that raw calls track token usage (inherited from OpenAI)."""
+        mock_response = Mock()
+        mock_response.choices = [Mock(message=Mock(content="Test response"))]
+        mock_response.usage = Mock(
+            prompt_tokens=80,
+            completion_tokens=40,
+            total_tokens=120
+        )
+        self.mock_client.chat.completions.create.return_value = mock_response
+
+        result = self.provider.raw(system="Test system", user="Test user")
+
+        self.assertEqual(result, "Test response")
+        usage = self.provider.get_last_token_usage()
+        self.assertIsNotNone(usage)
+        self.assertEqual(usage['input_tokens'], 80)
+        self.assertEqual(usage['output_tokens'], 40)
+        self.assertEqual(usage['total_tokens'], 120)
+
+
+class TestOpenRouterProviderTokenTracking(unittest.TestCase):
+    """Test OpenRouter provider token tracking (OpenAI-compatible subclass)."""
+
+    @patch.dict('os.environ', {'OPENROUTER_API_KEY': 'test_key'})
+    @patch('llm.openai_provider.OpenAI')
+    def setUp(self, mock_openai):
+        """Set up test fixtures."""
+        self.mock_client = Mock()
+        mock_openai.return_value = self.mock_client
+
+        self.provider = OpenRouterProvider(
+            config={'openrouter': {'api_key_env': 'OPENROUTER_API_KEY'}},
+            model_name='meta-llama/llama-3.1-405b-instruct'
+        )
+
+    def test_provider_name(self):
+        """Test that provider name is 'OpenRouter'."""
+        self.assertEqual(self.provider.provider_name, 'OpenRouter')
+
+    def test_supports_thinking_false(self):
+        """Test that OpenRouter does not support explicit thinking mode."""
+        self.assertFalse(self.provider.supports_thinking)
+
+    def test_initial_token_usage_is_none(self):
+        """Test that initial token usage is None."""
+        self.assertIsNone(self.provider.get_last_token_usage())
+
+    def test_raw_call_tracks_tokens(self):
+        """Test that raw calls track token usage (inherited from OpenAI)."""
+        mock_response = Mock()
+        mock_response.choices = [Mock(message=Mock(content="Test response"))]
+        mock_response.usage = Mock(
+            prompt_tokens=200,
+            completion_tokens=100,
+            total_tokens=300
+        )
+        self.mock_client.chat.completions.create.return_value = mock_response
+
+        result = self.provider.raw(system="Test system", user="Test user")
+
+        self.assertEqual(result, "Test response")
+        usage = self.provider.get_last_token_usage()
+        self.assertIsNotNone(usage)
+        self.assertEqual(usage['input_tokens'], 200)
+        self.assertEqual(usage['output_tokens'], 100)
+        self.assertEqual(usage['total_tokens'], 300)
 
 
 if __name__ == '__main__':

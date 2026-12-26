@@ -24,6 +24,16 @@ anthropic:
 xai:
   api_key_env: XAI_API_KEY
 
+groq:
+  api_key_env: GROQ_API_KEY
+  # Optional: override base URL
+  # base_url: https://api.groq.com/openai/v1
+
+openrouter:
+  api_key_env: OPENROUTER_API_KEY
+  # Optional: override base URL
+  # base_url: https://openrouter.ai/api/v1
+
 # Model configuration with context limits
 models:
   # Graph building model - needs large context
