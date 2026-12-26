@@ -15,7 +15,8 @@ T = TypeVar('T', bound=BaseModel)
 
 
 class OpenAIProvider(BaseLLMProvider):
-    """OpenAI API provider implementation."""
+    """OpenAI API provider implementation. Accepts configurable base_url and api_key_env
+    so that Groq and OpenRouter (both OpenAI-compatible) can subclass it."""
     
     def __init__(
         self, 
@@ -27,6 +28,8 @@ class OpenAIProvider(BaseLLMProvider):
         backoff_max: float = 8.0,
         reasoning_effort: str | None = None,
         text_verbosity: str | None = None,
+        base_url: str | None = None,
+        api_key_env: str | None = None,
         **kwargs
     ):
         """Initialize OpenAI provider."""
@@ -44,16 +47,16 @@ class OpenAIProvider(BaseLLMProvider):
         self.verbose = bool(logging_cfg.get("llm_verbose", False) or env_verbose)
         self._last_token_usage = None
         
-        # Get API key from environment
-        api_key_env = config.get("openai", {}).get("api_key_env", "OPENAI_API_KEY")
-        api_key = os.environ.get(api_key_env)
+        # Get API key from environment - allow override via api_key_env parameter
+        self._api_key_env = api_key_env or config.get("openai", {}).get("api_key_env", "OPENAI_API_KEY")
+        api_key = os.environ.get(self._api_key_env)
         if not api_key:
-            raise ValueError(f"API key not found in environment variable: {api_key_env}")
+            raise ValueError(f"API key not found in environment variable: {self._api_key_env}")
         
-        # Allow custom base URL via environment variable; default to public OpenAI endpoint
+        # Allow custom base URL via api_key_env parameter or env var; default to public OpenAI endpoint
         # IMPORTANT: OpenAI Python SDK expects base_url to include the "/v1" path.
         # Normalize input so both "https://api.openai.com" and "https://api.openai.com/v1" work.
-        raw_base_url = os.environ.get("OPENAI_BASE_URL") or config.get("openai", {}).get("base_url")
+        raw_base_url = base_url or os.environ.get("OPENAI_BASE_URL") or config.get("openai", {}).get("base_url")
         base_url = (raw_base_url or "https://api.openai.com/v1").rstrip("/")
         if not base_url.endswith("/v1"):
             base_url = base_url + "/v1"

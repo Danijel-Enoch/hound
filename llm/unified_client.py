@@ -11,6 +11,8 @@ from .deepseek_provider import DeepSeekProvider
 from .gemini_provider import GeminiProvider
 from .mock_provider import MockProvider
 from .openai_provider import OpenAIProvider
+from .groq_provider import GroqProvider
+from .openrouter_provider import OpenRouterProvider
 from .token_tracker import get_token_tracker
 from .xai_provider import XAIProvider
 
@@ -120,6 +122,20 @@ class UnifiedLLMClient:
         elif provider_name == "deepseek":
             self.provider = DeepSeekProvider(
                 **common_kwargs,
+                verbose=llm_verbose
+            )
+        elif provider_name == "groq":
+            self.provider = GroqProvider(
+                **common_kwargs,
+                reasoning_effort=model_config.get("reasoning_effort"),
+                text_verbosity=model_config.get("text_verbosity"),
+                verbose=llm_verbose
+            )
+        elif provider_name == "openrouter":
+            self.provider = OpenRouterProvider(
+                **common_kwargs,
+                reasoning_effort=model_config.get("reasoning_effort"),
+                text_verbosity=model_config.get("text_verbosity"),
                 verbose=llm_verbose
             )
         elif provider_name == "mock":
